@@ -1,0 +1,982 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Citations Summoner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    /* === RESET & BASE === */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:       #0f1117;
+      --surface:  #1a1d27;
+      --border:   #2a2d3a;
+      --accent:   #6366f1;
+      --accent-h: #818cf8;
+      --tx1:      #e2e8f0;
+      --tx2:      #94a3b8;
+      --green:    #22c55e;
+      --warn:     #f59e0b;
+      --red:      #ef4444;
+    }
+    body { font-family: 'IBM Plex Sans', sans-serif; background: var(--bg); color: var(--tx1); min-height: 100vh; line-height: 1.5; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    input::placeholder { color: var(--tx2); opacity: 0.55; }
+    input, select, button, textarea { font-family: inherit; }
+    .mono { font-family: 'IBM Plex Mono', monospace; }
+    @keyframes spin    { to { transform: rotate(360deg); } }
+    @keyframes fadeIn  { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+
+    /* === HEADER === */
+    header { border-bottom: 1px solid var(--border); background: var(--surface); padding: 0 24px; }
+    .hdr { max-width: 1200px; margin: 0 auto; display: flex; align-items: center; height: 54px; gap: 14px; }
+    .hdr-title { font-family: 'IBM Plex Mono', monospace; font-size: 14px; font-weight: 700; letter-spacing: 0.04em; white-space: nowrap; color: var(--tx1); }
+    .hdr-title span { color: var(--accent); }
+
+    /* === LAYOUT === */
+    main { max-width: 1200px; margin: 0 auto; padding: 28px 24px; }
+
+    /* === CONTROLS PANEL === */
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 22px 24px; margin-bottom: 22px; }
+    .ctrl-label { font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--tx2); margin-bottom: 6px; }
+
+    /* example journals */
+    .examples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; margin-bottom: 22px; align-items: center; }
+    .ex-btn { background: transparent; border: 1px solid var(--border); border-radius: 5px; padding: 4px 11px; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--tx2); cursor: pointer; transition: all 0.15s; }
+    .ex-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(99,102,241,0.07); }
+    .ex-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .ex-hint { font-size: 11px; color: var(--tx2); margin-right: 2px; font-family: 'IBM Plex Mono', monospace; }
+
+    /* autocomplete */
+    .ac-wrap { position: relative; margin-bottom: 18px; }
+    #journal-input {
+      width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+      padding: 9px 38px 9px 13px; color: var(--tx1); font-size: 14px; outline: none; transition: border-color 0.2s;
+    }
+    #journal-input:focus { border-color: var(--accent); }
+    .ac-spin {
+      position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+      width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent);
+      border-radius: 50%; animation: spin 0.65s linear infinite; display: none;
+    }
+    .ac-spin.on { display: block; }
+    #journal-dropdown {
+      position: absolute; z-index: 60; left: 0; right: 0; top: calc(100% + 4px);
+      background: #1c1f2e; border: 1px solid rgba(99,102,241,0.22); border-radius: 8px;
+      list-style: none; overflow: hidden; box-shadow: 0 8px 32px rgba(0,0,0,0.55);
+      display: none; animation: fadeIn 0.14s ease;
+    }
+    #journal-dropdown.open { display: block; }
+    .dd-item { padding: 9px 13px; cursor: pointer; border-bottom: 1px solid rgba(42,45,58,0.6); transition: background 0.1s; }
+    .dd-item:last-child { border-bottom: none; }
+    .dd-item:hover, .dd-item.focused { background: rgba(99,102,241,0.11); }
+    .dd-name { font-size: 13px; color: var(--tx1); }
+    .dd-meta { font-size: 11px; color: var(--tx2); margin-top: 2px; }
+
+    /* journal pill */
+    #journal-pill {
+      display: none; align-items: center; gap: 10px;
+      background: rgba(99,102,241,0.09); border: 1px solid rgba(99,102,241,0.28);
+      border-radius: 8px; padding: 8px 13px; font-size: 13px;
+    }
+    #journal-pill.on { display: flex; }
+    #pill-name { color: var(--tx1); font-weight: 500; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #pill-issn { color: var(--tx2); font-size: 11px; white-space: nowrap; }
+    #pill-clear { background: none; border: none; cursor: pointer; color: var(--tx2); font-size: 18px; line-height: 1; padding: 0 2px; transition: color 0.15s; }
+    #pill-clear:hover { color: var(--tx1); }
+
+    /* filters row */
+    .filters-row { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 14px; align-items: flex-end; }
+    .fg { display: flex; flex-direction: column; gap: 5px; }
+    .fg select, select.std {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 7px;
+      padding: 7px 30px 7px 11px; color: var(--tx1); font-size: 13px; outline: none;
+      cursor: pointer; appearance: none; transition: border-color 0.2s;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='7' viewBox='0 0 11 7'%3E%3Cpath d='M1 1l4.5 4.5L10 1' stroke='%2394a3b8' stroke-width='1.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 9px center;
+    }
+    .fg select:focus, select.std:focus { border-color: var(--accent); }
+    .fg select:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* type toggle */
+    .type-toggle { display: flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+    .tbtn {
+      background: transparent; border: none; border-right: 1px solid var(--border);
+      padding: 7px 13px; color: var(--tx2); font-size: 13px; cursor: pointer;
+      transition: all 0.15s; white-space: nowrap;
+    }
+    .tbtn:last-child { border-right: none; }
+    .tbtn.active { background: rgba(99,102,241,0.14); color: var(--accent); }
+    .tbtn:hover:not(.active) { background: rgba(255,255,255,0.04); color: var(--tx1); }
+
+    /* topic row + search */
+    .topic-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+    .topic-row .fg { flex: 1; min-width: 150px; }
+    .topic-row .fg select { width: 100%; }
+    #search-btn {
+      background: var(--accent); color: #fff; border: none; border-radius: 8px;
+      padding: 8px 26px; font-size: 14px; font-weight: 500; cursor: pointer;
+      transition: background 0.15s, opacity 0.15s; white-space: nowrap; align-self: flex-end;
+    }
+    #search-btn:hover { background: var(--accent-h); }
+    #search-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+
+    /* === STATES === */
+    #error-msg {
+      display: none; background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.25);
+      border-radius: 8px; padding: 13px 18px; color: var(--red); font-size: 13px; margin-bottom: 18px;
+    }
+    #error-msg.on { display: block; }
+    #loading-state { display: none; text-align: center; padding: 72px 24px; }
+    #loading-state.on { display: block; }
+    .spinner { width: 34px; height: 34px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.65s linear infinite; margin: 0 auto 14px; }
+    #loading-state p { font-size: 13px; color: var(--tx2); }
+    #empty-state { text-align: center; padding: 72px 24px; }
+    #empty-state .ei { font-size: 36px; color: var(--border); margin-bottom: 14px; }
+    #empty-state p { font-size: 15px; color: var(--tx1); margin-bottom: 6px; }
+    #empty-state small { font-size: 13px; color: var(--tx2); }
+
+    /* === RESULTS === */
+    #results-section { display: none; }
+    #results-section.on { display: block; }
+    .results-hdr {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;
+    }
+    #results-count { font-size: 13px; color: var(--tx2); flex: 1; min-width: 0; line-height: 1.6; }
+    #results-count strong { color: var(--tx1); }
+    .filter-chip { display: inline-flex; align-items: center; gap: 5px; background: rgba(99,102,241,0.1); border: 1px solid rgba(99,102,241,0.25); border-radius: 4px; padding: 1px 8px; font-size: 11px; color: var(--accent); margin-left: 6px; font-family: 'IBM Plex Mono', monospace; vertical-align: middle; }
+    .sort-wrap { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--tx2); white-space: nowrap; }
+    #sort-select {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+      padding: 5px 26px 5px 9px; color: var(--tx1); font-size: 13px; cursor: pointer;
+      outline: none; appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='7' viewBox='0 0 11 7'%3E%3Cpath d='M1 1l4.5 4.5L10 1' stroke='%2394a3b8' stroke-width='1.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 7px center;
+    }
+    #export-btn {
+      background: transparent; border: 1px solid var(--border); border-radius: 6px;
+      padding: 5px 13px; color: var(--tx2); font-size: 12px; cursor: pointer; transition: all 0.15s;
+    }
+    #export-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* === TABLE === */
+    .tbl-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    thead th {
+      background: rgba(0,0,0,0.22); padding: 9px 13px; text-align: left;
+      font-size: 10px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase;
+      color: var(--tx2); border-bottom: 1px solid var(--border); white-space: nowrap;
+    }
+    th.r, td.r { text-align: right; }
+    th.c, td.c { text-align: center; }
+    th.col-num { width: 44px; }
+    th.col-year { width: 58px; }
+    th.col-cit  { width: 80px; }
+    th.col-fwci { width: 68px; }
+    th.col-oa   { width: 46px; }
+    th.col-ret  { width: 90px; }
+    tbody tr { border-bottom: 1px solid var(--border); transition: background 0.1s; }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr:hover { background: rgba(255,255,255,0.018); }
+    td { padding: 11px 13px; vertical-align: top; }
+    td.col-num { color: var(--tx2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    td.col-year { color: var(--tx2); white-space: nowrap; }
+    td.col-cit  { font-variant-numeric: tabular-nums; font-weight: 500; }
+    td.col-fwci { font-variant-numeric: tabular-nums; color: var(--tx2); }
+    .title-link { color: var(--tx1); text-decoration: none; font-weight: 500; line-height: 1.4; }
+    .title-link:hover { color: var(--accent-h); text-decoration: underline; }
+    .authors-cell { color: var(--tx2); font-size: 12px; line-height: 1.55; }
+    .cstar { color: var(--accent); }
+    .show-more { background: none; border: none; cursor: pointer; color: var(--accent); font-size: 11px; padding: 2px 0; text-decoration: underline; font-family: inherit; display: block; margin-top: 2px; }
+    .show-more:hover { color: var(--accent-h); }
+    .authors-extra { display: none; }
+    .authors-extra.on { display: inline; }
+    .oa-badge { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: rgba(34,197,94,0.14); color: var(--green); font-size: 10px; font-weight: 700; }
+    .oa-none { color: var(--border); }
+    .ret-badge { display: inline-block; background: rgba(245,158,11,0.13); color: var(--warn); border: 1px solid rgba(245,158,11,0.3); border-radius: 4px; padding: 1px 6px; font-size: 10px; font-weight: 700; letter-spacing: 0.04em; }
+    .no-results { text-align: center; padding: 40px; color: var(--tx2); font-size: 13px; }
+
+    /* FWCI info icon — tooltip is JS-managed (fixed position, not clipped by table overflow) */
+    .tip { cursor: help; color: var(--tx2); font-size: 9px; vertical-align: middle; margin-left: 3px; }
+    #js-tip {
+      position: fixed; z-index: 9999; display: none;
+      background: #1c1f2e; border: 1px solid var(--border); border-radius: 7px;
+      padding: 9px 13px; font-family: 'IBM Plex Sans', sans-serif; font-size: 12px;
+      font-weight: 400; color: var(--tx1); width: 280px; line-height: 1.55;
+      text-align: left; white-space: normal; letter-spacing: 0; text-transform: none;
+      pointer-events: none; box-shadow: 0 6px 24px rgba(0,0,0,0.55);
+    }
+
+    /* Retracted column visibility */
+    #results-table.hide-ret [data-ret-col] { display: none; }
+
+    /* === FOOTER === */
+    footer { border-top: 1px solid var(--border); margin-top: 56px; padding: 22px 24px; text-align: center; font-size: 11px; color: var(--tx2); }
+    footer a { color: var(--tx2); text-decoration: none; }
+    footer a:hover { color: var(--accent); }
+
+    /* === RESPONSIVE === */
+    @media (max-width: 800px) {
+      main { padding: 18px 14px; }
+      .hdr { flex-direction: column; height: auto; padding: 12px 0; gap: 8px; }
+      .panel { padding: 18px 16px; }
+      .filters-row { gap: 10px; }
+      .topic-row { flex-direction: column; }
+      td, thead th { padding: 9px 9px; }
+      th.col-fwci, td.col-fwci { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="hdr">
+    <div class="hdr-title">CITATIONS <span>SUMMONER</span></div>
+  </div>
+</header>
+
+<main>
+
+  <!-- Controls -->
+  <section class="panel">
+    <div class="ctrl-label">Journal</div>
+    <div class="ac-wrap">
+      <div id="journal-pill">
+        <span id="pill-name"></span>
+        <span id="pill-issn"></span>
+        <button id="pill-clear" title="Clear selection">×</button>
+      </div>
+      <input type="text" id="journal-input" placeholder="Search by journal name or ISSN…" autocomplete="off" spellcheck="false" />
+      <div class="ac-spin" id="ac-spin"></div>
+      <ul id="journal-dropdown"></ul>
+    </div>
+    <div class="examples">
+      <span class="ex-hint">Try:</span>
+      <button class="ex-btn" data-example="Advanced Intelligent Discovery">Advanced Intelligent Discovery</button>
+      <button class="ex-btn" data-example="Digital Discovery">Digital Discovery</button>
+      <button class="ex-btn" data-example="APL Machine Learning">APL Machine Learning</button>
+    </div>
+
+    <div class="filters-row">
+      <div class="fg">
+        <div class="ctrl-label">Published from</div>
+        <select id="from-year"></select>
+      </div>
+      <div class="fg">
+        <div class="ctrl-label">Published to</div>
+        <select id="to-year"></select>
+      </div>
+      <div class="fg">
+        <div class="ctrl-label">Work type</div>
+        <div class="type-toggle">
+          <button class="tbtn active" data-type="">All</button>
+          <button class="tbtn" data-type="article">Research Articles</button>
+          <button class="tbtn" data-type="review">Reviews</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="topic-row">
+      <div class="fg">
+        <div class="ctrl-label">Subfield</div>
+        <select id="subfield-select" disabled>
+          <option value="">All subfields</option>
+        </select>
+      </div>
+      <div class="fg">
+        <div class="ctrl-label">Topic</div>
+        <select id="topic-select" disabled>
+          <option value="">All topics</option>
+        </select>
+      </div>
+      <button id="search-btn" disabled>Search</button>
+    </div>
+  </section>
+
+  <!-- Error -->
+  <div id="error-msg"></div>
+
+  <!-- Loading -->
+  <div id="loading-state">
+    <div class="spinner"></div>
+    <p>Fetching papers from OpenAlex…</p>
+  </div>
+
+  <!-- Empty -->
+  <div id="empty-state">
+    <div class="ei">◎</div>
+    <p>Select a journal and search</p>
+    <small>Returns up to 100 most-cited papers for the chosen journal and date range.</small>
+  </div>
+
+  <!-- Results -->
+  <section id="results-section">
+    <div class="results-hdr">
+      <span id="results-count"></span>
+      <div class="sort-wrap">
+        Sort:
+        <select id="sort-select">
+          <option value="cited_by_count">Citations</option>
+          <option value="fwci">FWCI</option>
+          <option value="publication_year">Year</option>
+        </select>
+      </div>
+      <button id="export-btn">Export CSV</button>
+    </div>
+    <div class="tbl-wrap">
+      <table id="results-table" class="hide-ret">
+        <thead>
+          <tr>
+            <th class="col-num r">#</th>
+            <th class="col-title">Title</th>
+            <th class="col-authors">Authors</th>
+            <th class="col-year r">Year</th>
+            <th class="col-cit r">Citations</th>
+            <th class="col-fwci c">FWCI <span class="tip" data-tip="Field-Weighted Citation Impact: a paper's citation count divided by the average for papers in the same field, publication year, and document type. 1.0 equals the field average.">ⓘ</span></th>
+            <th class="col-oa c">OA</th>
+            <th class="col-ret c" data-ret-col>Retracted</th>
+          </tr>
+        </thead>
+        <tbody id="table-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <p>Data sourced from <a href="https://openalex.org" target="_blank" rel="noopener">OpenAlex</a> &middot; teowaits &middot; MIT licence &middot; <a href="https://github.com/teowaits/citations-summoner" target="_blank" rel="noopener">GitHub</a></p>
+</footer>
+
+<script>
+// ================================================================
+// CONSTANTS
+// ================================================================
+const BASE    = 'https://api.openalex.org';
+const MAILTO  = 'teowaits@users.noreply.github.com';
+const CUR_YR  = new Date().getFullYear();
+const RETRIES = [1000, 3000, 8000];
+
+// ================================================================
+// STATE
+// ================================================================
+const S = {
+  selectedSource: null,
+  fromYear:  CUR_YR - 2,
+  toYear:    CUR_YR,
+  typeFilter: null,       // null | 'article' | 'review'
+
+  works:         [],
+  topicIndex:    { subfields: [], topicsBySubfield: {} },
+  subfieldFilter: null,
+  topicFilter:    null,
+  sortBy:  'cited_by_count',
+  sortDir: 'desc',
+
+  loading:      false,
+  error:        null,
+  hasRetracted: false,
+  typeCounts:   null,   // { articles: N, reviews: N } — totals for the period
+};
+
+// ================================================================
+// UTILS
+// ================================================================
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function esc(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function escapeCsv(val) {
+  if (val == null) return '';
+  const s = String(val);
+  return (s.includes(',') || s.includes('"') || s.includes('\n'))
+    ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function downloadCsv(filename, headers, rows) {
+  const csv = [headers, ...rows].map(r => r.map(escapeCsv).join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url  = URL.createObjectURL(blob);
+  const a    = Object.assign(document.createElement('a'), { href: url, download: filename });
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function workUrl(work) {
+  if (work.doi) return work.doi.startsWith('http') ? work.doi : `https://doi.org/${work.doi}`;
+  return work.id || '#';
+}
+
+function oaId(work) {
+  return (work.id || '').split('/').pop() || '';
+}
+
+// ================================================================
+// API
+// ================================================================
+async function apiFetch(url) {
+  for (let i = 0; i <= 3; i++) {
+    const res = await fetch(url);
+    if (res.ok) return res.json();
+    if (res.status === 429 && i < 3) {
+      const after = res.headers.get('retry-after');
+      await sleep(after ? parseInt(after, 10) * 1000 : RETRIES[i]);
+      continue;
+    }
+    if (res.status >= 500 && i < 3) { await sleep(RETRIES[i]); continue; }
+    const txt = await res.text().catch(() => '');
+    throw new Error(`OpenAlex API error ${res.status}: ${txt.slice(0, 120)}`);
+  }
+}
+
+async function searchSources(query) {
+  const url = `${BASE}/sources?search=${encodeURIComponent(query)}&filter=type:journal&per_page=10` +
+    `&select=id,display_name,issn_l,works_count,homepage_url&mailto=${MAILTO}`;
+  const data = await apiFetch(url);
+  return data.results || [];
+}
+
+async function fetchTopPapers({ sourceId, fromYear, toYear, typeFilter }) {
+  const sid = sourceId.replace('https://openalex.org/', '');
+  let filter = `primary_location.source.id:${sid},publication_year:${fromYear}-${toYear}`;
+  if (typeFilter) filter += `,type:${typeFilter}`;
+  const sel = 'id,doi,display_name,publication_year,cited_by_count,type,open_access,is_retracted,fwci,authorships,topics';
+  const url  = `${BASE}/works?filter=${filter}&sort=cited_by_count:desc&per_page=100&select=${sel}&mailto=${MAILTO}`;
+  const data = await apiFetch(url);
+  return data.results || [];
+}
+
+async function fetchTypeCounts({ sourceId, fromYear, toYear }) {
+  const sid  = sourceId.replace('https://openalex.org/', '');
+  const base = `primary_location.source.id:${sid},publication_year:${fromYear}-${toYear}`;
+  const q    = `${BASE}/works?per_page=1&select=id&mailto=${MAILTO}`;
+  const [artData, revData] = await Promise.all([
+    apiFetch(`${q}&filter=${base},type:article`),
+    apiFetch(`${q}&filter=${base},type:review`),
+  ]);
+  return {
+    articles: artData.meta?.count ?? null,
+    reviews:  revData.meta?.count ?? null,
+  };
+}
+
+// ================================================================
+// DATA
+// ================================================================
+function buildTopicIndex(works) {
+  const sfMap = new Map();
+  const tbySf = {};
+  for (const w of works) {
+    const pt = w.topics?.[0];
+    const sf = pt?.subfield;
+    if (!sf) continue;
+    if (!sfMap.has(sf.id)) { sfMap.set(sf.id, { id: sf.id, display_name: sf.display_name }); tbySf[sf.id] = new Map(); }
+    if (pt.id && !tbySf[sf.id].has(pt.id)) tbySf[sf.id].set(pt.id, { id: pt.id, display_name: pt.display_name });
+  }
+  const subfields = [...sfMap.values()].sort((a, b) => a.display_name.localeCompare(b.display_name));
+  const topicsBySubfield = {};
+  for (const sfId of Object.keys(tbySf)) {
+    topicsBySubfield[sfId] = [...tbySf[sfId].values()].sort((a, b) => a.display_name.localeCompare(b.display_name));
+  }
+  return { subfields, topicsBySubfield };
+}
+
+function filterWorks(works) {
+  const { subfieldFilter: sf, topicFilter: tf } = S;
+  if (!sf && !tf) return works;
+  return works.filter(w => {
+    const pt = w.topics?.[0];
+    if (!pt) return false;
+    if (sf && pt.subfield?.id !== sf) return false;
+    if (tf && pt.id !== tf) return false;
+    return true;
+  });
+}
+
+function sortWorks(works) {
+  const dir = S.sortDir === 'desc' ? -1 : 1;
+  const key = S.sortBy;
+  return [...works].sort((a, b) => {
+    const va = a[key], vb = b[key];
+    if (va == null && vb == null) return 0;
+    if (va == null) return 1;   // nulls last always
+    if (vb == null) return -1;
+    return (va < vb ? -1 : va > vb ? 1 : 0) * dir;
+  });
+}
+
+function formatAuthors(authorships) {
+  if (!authorships?.length) return { html: '—', csv: '—' };
+
+  const corrSet = new Set(
+    authorships.filter(a => a.is_corresponding === true).map(a => a.author?.id).filter(Boolean)
+  );
+  const hasCurr = corrSet.size > 0;
+  const names   = authorships.map(a => a.author?.display_name || '?');
+
+  if (hasCurr) {
+    const starred = (name, aid) => corrSet.has(aid)
+      ? `<span class="cstar">★</span> ${esc(name)}`
+      : esc(name);
+    const csvStarred = (name, aid) => corrSet.has(aid) ? `★ ${name}` : name;
+
+    if (authorships.length <= 3) {
+      const html = names.map((n, i) => starred(n, authorships[i].author?.id)).join(', ');
+      const csv  = names.map((n, i) => csvStarred(n, authorships[i].author?.id)).join(', ');
+      return { html, csv };
+    } else {
+      const corrNames = authorships
+        .filter(a => corrSet.has(a.author?.id))
+        .map(a => a.author?.display_name || '?');
+      const html = corrNames.map(n => `<span class="cstar">★</span> ${esc(n)}`).join(', ') +
+        ` et al. (${authorships.length} authors)`;
+      const csv  = corrNames.map(n => `★ ${n}`).join(', ') + ` et al. (${authorships.length} authors)`;
+      return { html, csv };
+    }
+  } else {
+    if (authorships.length <= 10) {
+      const html = names.map(esc).join(', ');
+      return { html, csv: names.join(', ') };
+    } else {
+      const visible = names.slice(0, 10).map(esc).join(', ');
+      const extra   = ', ' + names.slice(10).map(esc).join(', ');
+      const rem     = authorships.length - 10;
+      const html = `${visible}<span class="authors-extra">${extra}</span>` +
+        `<button class="show-more" data-show-more>${rem} more authors</button>`;
+      return { html, csv: names.join(', ') };
+    }
+  }
+}
+
+// ================================================================
+// RENDER
+// ================================================================
+function visibleWorks() {
+  return sortWorks(filterWorks(S.works));
+}
+
+function renderCount(works) {
+  const j     = S.selectedSource?.display_name || '';
+  const total = S.works.length;
+  const shown = works.length;
+
+  const cap = total === 100 ? 'Top 100' : `${total}`;
+  let html = `<strong>${cap}</strong> most-cited paper${total !== 1 ? 's' : ''} &mdash; ${esc(j)}, ${S.fromYear}&ndash;${S.toYear}`;
+
+  // Type totals line (always shown once available)
+  if (S.typeCounts) {
+    const { articles, reviews } = S.typeCounts;
+    const parts = [];
+    if (articles != null) parts.push(`${articles.toLocaleString()} research article${articles !== 1 ? 's' : ''}`);
+    if (reviews  != null) parts.push(`${reviews.toLocaleString()} review${reviews !== 1 ? 's' : ''}`);
+    if (parts.length) {
+      html += `<br><span style="font-size:11px;color:var(--tx2)">${parts.join(' &middot; ')} published in this period</span>`;
+    }
+  }
+
+  // Active filter chips
+  if (S.subfieldFilter || S.topicFilter) {
+    const { subfields, topicsBySubfield } = S.topicIndex;
+    const sfLabel  = subfields.find(s => s.id === S.subfieldFilter)?.display_name || '';
+    const tLabel   = S.topicFilter
+      ? Object.values(topicsBySubfield).flat().find(t => t.id === S.topicFilter)?.display_name || ''
+      : '';
+    const chipText = tLabel ? `${sfLabel} › ${tLabel}` : sfLabel;
+    html += `<br><span class="filter-chip">${esc(chipText)}</span>`
+          + `<span style="font-size:11px;color:var(--tx2);margin-left:6px">${shown} paper${shown !== 1 ? 's' : ''} shown</span>`;
+  }
+
+  document.getElementById('results-count').innerHTML = html;
+}
+
+function renderTopicPickers() {
+  const sfSel = document.getElementById('subfield-select');
+  const tSel  = document.getElementById('topic-select');
+  const { subfields, topicsBySubfield } = S.topicIndex;
+
+  if (!subfields.length) {
+    sfSel.disabled = true; tSel.disabled = true;
+    sfSel.innerHTML = '<option value="">All subfields</option>';
+    tSel.innerHTML  = '<option value="">All topics</option>';
+    return;
+  }
+
+  sfSel.innerHTML = '<option value="">All subfields</option>' +
+    subfields.map(sf => `<option value="${esc(sf.id)}"${S.subfieldFilter === sf.id ? ' selected' : ''}>${esc(sf.display_name)}</option>`).join('');
+  sfSel.disabled = false;
+
+  const pool = S.subfieldFilter
+    ? (topicsBySubfield[S.subfieldFilter] || [])
+    : Object.values(topicsBySubfield).flat().sort((a, b) => a.display_name.localeCompare(b.display_name));
+
+  tSel.innerHTML = '<option value="">All topics</option>' +
+    pool.map(t => `<option value="${esc(t.id)}"${S.topicFilter === t.id ? ' selected' : ''}>${esc(t.display_name)}</option>`).join('');
+  tSel.disabled = pool.length === 0;
+}
+
+function renderTable() {
+  const works = visibleWorks();
+  renderCount(works);
+  renderTopicPickers();
+
+  const tbl  = document.getElementById('results-table');
+  const tbody = document.getElementById('table-body');
+
+  tbl.classList.toggle('hide-ret', !S.hasRetracted);
+
+  if (!works.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="no-results">No papers match the current filters.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = works.map((w, i) => {
+    const { html: authHtml } = formatAuthors(w.authorships);
+    const fwci   = w.fwci != null ? Number(w.fwci).toFixed(2) : '—';
+    const oaCell = w.open_access?.is_oa
+      ? `<span class="oa-badge" title="Open Access">OA</span>`
+      : `<span class="oa-none">&mdash;</span>`;
+    const retCell = w.is_retracted ? `<span class="ret-badge">RETRACTED</span>` : '';
+
+    return `<tr>
+      <td class="col-num r">${i + 1}</td>
+      <td class="col-title"><a class="title-link" href="${esc(workUrl(w))}" target="_blank" rel="noopener">${esc(w.display_name || 'Untitled')}</a></td>
+      <td class="col-authors authors-cell">${authHtml}</td>
+      <td class="col-year r">${w.publication_year ?? '—'}</td>
+      <td class="col-cit r">${(w.cited_by_count ?? 0).toLocaleString()}</td>
+      <td class="col-fwci c">${fwci}</td>
+      <td class="col-oa c">${oaCell}</td>
+      <td class="col-ret c" data-ret-col>${retCell}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ================================================================
+// UI STATE
+// ================================================================
+function ui(state) {
+  document.getElementById('loading-state').classList.toggle('on', state === 'loading');
+  document.getElementById('empty-state').style.display   = state === 'empty' ? '' : 'none';
+  document.getElementById('results-section').classList.toggle('on', state === 'results');
+  const errEl = document.getElementById('error-msg');
+  errEl.classList.toggle('on', state === 'error');
+  if (state === 'error') errEl.textContent = S.error || 'An error occurred.';
+}
+
+function resetTopicPickers() {
+  const sfSel = document.getElementById('subfield-select');
+  const tSel  = document.getElementById('topic-select');
+  sfSel.innerHTML = '<option value="">All subfields</option>';
+  tSel.innerHTML  = '<option value="">All topics</option>';
+  sfSel.disabled  = true;
+  tSel.disabled   = true;
+}
+
+// ================================================================
+// SEARCH
+// ================================================================
+async function doSearch() {
+  if (!S.selectedSource || S.loading) return;
+  S.loading        = true;
+  S.error          = null;
+  S.works          = [];
+  S.topicIndex     = { subfields: [], topicsBySubfield: {} };
+  S.subfieldFilter = null;
+  S.topicFilter    = null;
+  S.sortBy         = 'cited_by_count';
+  S.sortDir        = 'desc';
+  S.hasRetracted   = false;
+  S.typeCounts     = null;
+  document.getElementById('sort-select').value = 'cited_by_count';
+  resetTopicPickers();
+  ui('loading');
+
+  try {
+    const [works, typeCounts] = await Promise.all([
+      fetchTopPapers({
+        sourceId:   S.selectedSource.id,
+        fromYear:   S.fromYear,
+        toYear:     S.toYear,
+        typeFilter: S.typeFilter,
+      }),
+      fetchTypeCounts({
+        sourceId: S.selectedSource.id,
+        fromYear: S.fromYear,
+        toYear:   S.toYear,
+      }),
+    ]);
+    S.works        = works;
+    S.typeCounts   = typeCounts;
+    S.hasRetracted = works.some(w => w.is_retracted === true);
+    S.topicIndex   = buildTopicIndex(works);
+    ui('results');
+    renderTable();
+  } catch (err) {
+    S.error = err.message;
+    ui('error');
+  } finally {
+    S.loading = false;
+  }
+}
+
+// ================================================================
+// AUTOCOMPLETE
+// ================================================================
+let acTimer = null;
+let acItems = [];
+let acFocus = -1;
+
+function acShow(items) {
+  acItems = items;
+  const dd = document.getElementById('journal-dropdown');
+  if (!items.length) { dd.classList.remove('open'); return; }
+  dd.innerHTML = items.map((s, i) => {
+    const meta = [s.issn_l, s.works_count != null ? `${s.works_count.toLocaleString()} works` : null]
+      .filter(Boolean).join(' · ');
+    return `<li class="dd-item" data-idx="${i}">
+      <div class="dd-name">${esc(s.display_name)}</div>
+      <div class="dd-meta">${esc(meta)}</div>
+    </li>`;
+  }).join('');
+  dd.classList.add('open');
+  acFocus = -1;
+}
+
+function acHide() {
+  document.getElementById('journal-dropdown').classList.remove('open');
+  acFocus = -1;
+}
+
+function acMoveFocus(delta) {
+  const items = document.querySelectorAll('.dd-item');
+  if (!items.length) return;
+  acFocus = Math.max(0, Math.min(acFocus + delta, items.length - 1));
+  items.forEach((el, i) => el.classList.toggle('focused', i === acFocus));
+}
+
+function selectSource(src) {
+  S.selectedSource = src;
+  document.getElementById('journal-input').style.display = 'none';
+  document.getElementById('pill-name').textContent  = src.display_name;
+  document.getElementById('pill-issn').textContent  = src.issn_l ? `ISSN ${src.issn_l}` : '';
+  document.getElementById('journal-pill').classList.add('on');
+  document.getElementById('search-btn').disabled = false;
+  acHide();
+}
+
+function clearSource() {
+  S.selectedSource = null;
+  document.getElementById('journal-input').style.display = '';
+  document.getElementById('journal-input').value = '';
+  document.getElementById('journal-pill').classList.remove('on');
+  document.getElementById('search-btn').disabled = true;
+  document.getElementById('journal-input').focus();
+}
+
+// ================================================================
+// EXAMPLES
+// ================================================================
+async function runExample(name) {
+  if (S.loading) return;
+  // Disable all example buttons while resolving
+  document.querySelectorAll('.ex-btn').forEach(b => b.disabled = true);
+  try {
+    const results = await searchSources(name);
+    if (!results.length) return;
+    selectSource(results[0]);
+    await doSearch();
+  } finally {
+    document.querySelectorAll('.ex-btn').forEach(b => b.disabled = false);
+  }
+}
+
+// ================================================================
+// CSV EXPORT
+// ================================================================
+function exportCSV() {
+  const works = visibleWorks();
+
+  // Build parameter description for title cell
+  const typeLabel = S.typeFilter === 'article' ? 'Research Articles'
+                  : S.typeFilter === 'review'  ? 'Reviews' : 'All types';
+  const sortLabel = S.sortBy === 'cited_by_count' ? 'Citation Count'
+                  : S.sortBy === 'fwci'           ? 'FWCI' : 'Year';
+  const { subfields, topicsBySubfield } = S.topicIndex;
+  const sfLabel   = S.subfieldFilter
+    ? subfields.find(s => s.id === S.subfieldFilter)?.display_name || '' : '';
+  const tLabel    = S.topicFilter
+    ? Object.values(topicsBySubfield).flat().find(t => t.id === S.topicFilter)?.display_name || '' : '';
+
+  let titleStr = `Citations Summoner — Journal: ${S.selectedSource?.display_name || ''}` +
+    ` | Period: ${S.fromYear}–${S.toYear}` +
+    ` | Type: ${typeLabel}` +
+    ` | Sorted by: ${sortLabel}`;
+  if (sfLabel) titleStr += ` | Subfield: ${sfLabel}`;
+  if (tLabel)  titleStr += ` | Topic: ${tLabel}`;
+
+  const colHeaders = ['Rank','Title','DOI','OpenAlex ID','Authors','Year','Citation Count','FWCI','Open Access','Retracted'];
+  const rows = works.map((w, i) => {
+    const { csv: authCsv } = formatAuthors(w.authorships);
+    const doi  = w.doi ? (w.doi.startsWith('http') ? w.doi : `https://doi.org/${w.doi}`) : '';
+    const fwci = w.fwci != null ? w.fwci : '';
+    return [
+      i + 1, w.display_name || '', doi, oaId(w), authCsv,
+      w.publication_year || '', w.cited_by_count ?? '', fwci,
+      w.open_access?.is_oa ? 'Yes' : 'No',
+      w.is_retracted ? 'Yes' : 'No',
+    ];
+  });
+
+  // Prepend title row + blank separator before column headers
+  const allRows = [[titleStr], [], colHeaders, ...rows];
+  const csv = allRows.map(r => r.map(escapeCsv).join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url  = URL.createObjectURL(blob);
+  const a    = Object.assign(document.createElement('a'), {
+    href: url,
+    download: `citations-summoner_${(S.selectedSource?.display_name || 'journal').replace(/[^a-z0-9]/gi, '_').slice(0, 40)}_${S.fromYear}-${S.toYear}.csv`
+  });
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ================================================================
+// INIT
+// ================================================================
+document.addEventListener('DOMContentLoaded', () => {
+
+  // Year pickers
+  const fromSel = document.getElementById('from-year');
+  const toSel   = document.getElementById('to-year');
+  for (let y = CUR_YR; y >= 1990; y--) {
+    fromSel.add(new Option(y, y, false, y === S.fromYear));
+    toSel.add(new Option(y, y, false, y === S.toYear));
+  }
+  fromSel.addEventListener('change', () => {
+    S.fromYear = +fromSel.value;
+    if (S.fromYear > S.toYear) { S.toYear = S.fromYear; toSel.value = S.toYear; }
+  });
+  toSel.addEventListener('change', () => {
+    S.toYear = +toSel.value;
+    if (S.toYear < S.fromYear) { S.fromYear = S.toYear; fromSel.value = S.fromYear; }
+  });
+
+  // Type toggle
+  document.querySelectorAll('.tbtn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tbtn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      S.typeFilter = btn.dataset.type || null;
+    });
+  });
+
+  // Autocomplete input
+  const inp = document.getElementById('journal-input');
+  const spin = document.getElementById('ac-spin');
+
+  inp.addEventListener('input', () => {
+    const val = inp.value.trim();
+    clearTimeout(acTimer);
+    if (val.length < 2) { acHide(); return; }
+    acTimer = setTimeout(async () => {
+      spin.classList.add('on');
+      try { acShow(await searchSources(val)); } catch {}
+      spin.classList.remove('on');
+    }, 300);
+  });
+  inp.addEventListener('blur', () => setTimeout(acHide, 200));
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); acMoveFocus(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); acMoveFocus(-1); }
+    else if (e.key === 'Enter' && acFocus >= 0 && acItems[acFocus]) { e.preventDefault(); selectSource(acItems[acFocus]); }
+    else if (e.key === 'Escape') acHide();
+  });
+
+  document.getElementById('journal-dropdown').addEventListener('mousedown', e => {
+    const item = e.target.closest('.dd-item');
+    if (item && acItems[+item.dataset.idx]) selectSource(acItems[+item.dataset.idx]);
+  });
+
+  // Pill clear
+  document.getElementById('pill-clear').addEventListener('click', clearSource);
+
+  // Search
+  document.getElementById('search-btn').addEventListener('click', doSearch);
+
+  // Sort
+  document.getElementById('sort-select').addEventListener('change', e => {
+    S.sortBy  = e.target.value;
+    S.sortDir = 'desc';
+    if (S.works.length) renderTable();
+  });
+
+  // Subfield filter
+  document.getElementById('subfield-select').addEventListener('change', e => {
+    S.subfieldFilter = e.target.value || null;
+    S.topicFilter    = null;
+    if (S.works.length) renderTable();
+  });
+
+  // Topic filter
+  document.getElementById('topic-select').addEventListener('change', e => {
+    S.topicFilter = e.target.value || null;
+    if (S.works.length) renderTable();
+  });
+
+  // Export
+  document.getElementById('export-btn').addEventListener('click', exportCSV);
+
+  // Example journals
+  document.querySelectorAll('.ex-btn').forEach(btn => {
+    btn.addEventListener('click', () => runExample(btn.dataset.example));
+  });
+
+  // "Show more authors" — event delegation
+  document.getElementById('table-body').addEventListener('click', e => {
+    const btn = e.target.closest('[data-show-more]');
+    if (!btn) return;
+    const cell = btn.closest('.authors-cell');
+    cell.querySelector('.authors-extra')?.classList.add('on');
+    btn.remove();
+  });
+
+  // JS tooltip (fixed-position — not clipped by table overflow)
+  const jsTip = document.createElement('div');
+  jsTip.id = 'js-tip';
+  document.body.appendChild(jsTip);
+
+  function positionTip(e) {
+    const tw = jsTip.offsetWidth;
+    const th = jsTip.offsetHeight;
+    let x = e.clientX + 14;
+    let y = e.clientY - th - 10;
+    if (x + tw > window.innerWidth - 8) x = e.clientX - tw - 8;
+    if (y < 8) y = e.clientY + 18;
+    jsTip.style.left = x + 'px';
+    jsTip.style.top  = y + 'px';
+  }
+
+  document.querySelectorAll('[data-tip]').forEach(el => {
+    el.addEventListener('mouseenter', e => {
+      jsTip.textContent = el.dataset.tip;
+      jsTip.style.display = 'block';
+      positionTip(e);
+    });
+    el.addEventListener('mousemove', positionTip);
+    el.addEventListener('mouseleave', () => { jsTip.style.display = 'none'; });
+  });
+
+  // Initial UI
+  ui('empty');
+});
+</script>
+</body>
+</html>
