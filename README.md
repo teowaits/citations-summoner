@@ -23,7 +23,8 @@ Select a journal, set a year range and work type, and the tool returns up to 100
 | **Open access badge** | Green OA badge from `open_access.is_oa` |
 | **Retracted badge** | Amber RETRACTED badge; column hidden when no retractions in results |
 | **Corresponding author** | ★ prefix on corresponding authors; collapsed display for large author lists |
-| **CSV export** | Visible (filtered) rows; title cell encodes full search parameters |
+| **CSV export (papers)** | Visible (filtered) rows; title cell encodes full search parameters; UTF-8 BOM for Excel |
+| **CSV export (authors)** | Deduped author list with OpenAlex `A…` IDs for [Published With Us Yet?](https://github.com/teowaits/published-with-us-yet) |
 
 ---
 
@@ -72,12 +73,23 @@ All scholarly metadata is provided by **[OpenAlex](https://openalex.org)** — a
 
 ---
 
+## Editorial pipeline: Published With Us Yet?
+
+1. Run Citations Summoner on a **competitor or source journal** to surface highly cited papers in a period.
+2. Click **Export authors CSV** — one row per author (corresponding authors when flagged; otherwise the last author on the list), deduped across visible papers.
+3. Upload that file in **[Published With Us Yet?](https://teowaits.github.io/published-with-us-yet/)** to see which authors have (or have not) already published in your target journal.
+
+The author export uses headers compatible with Published With Us Yet? (`Rank`, `Name`, `OpenAlex ID`, optional `Institution`, `Note`). The paper export remains separate (`Work OpenAlex ID` for papers, not authors).
+
+---
+
 ## Part of the teowaits Bibliometric Tooling Family
 
 | Tool | What it does |
 |------|-------------|
 | [Journal Overlap Finder](https://teowaits.github.io/journal-overlap/) | Authorship overlap between two sets of journals |
 | Citations Summoner | Most-cited papers for any journal and time window |
+| [Published With Us Yet?](https://teowaits.github.io/published-with-us-yet/) | Check whether author IDs already published in your journal |
 | Journal Profile Analyser | *(coming soon)* |
 | Gem Finder | *(coming soon)* |
 
@@ -102,6 +114,7 @@ This tool was built with the assistance of [Claude Sonnet 4.6](https://www.anthr
 
 | Version | Date | Changes |
 |---------|------|---------|
+| **1.1.0** | 2026-05-21 | Author CSV export for Published With Us Yet?; paper CSV column renamed to `Work OpenAlex ID`; ASCII `*` for corresponding authors in paper CSV; UTF-8 BOM on exports |
 | **1.0.0** | 2026-05-20 | Initial release — journal autocomplete, year range and work type filters, top 100 most-cited papers, FWCI, OA and retraction badges, period article/review totals, cascading subfield/topic filters, corresponding-author display, CSV export with search parameters |
 
 ---

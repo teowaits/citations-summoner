@@ -158,11 +158,12 @@
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='7' viewBox='0 0 11 7'%3E%3Cpath d='M1 1l4.5 4.5L10 1' stroke='%2394a3b8' stroke-width='1.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
       background-repeat: no-repeat; background-position: right 7px center;
     }
-    #export-btn {
+    .export-btn {
       background: transparent; border: 1px solid var(--border); border-radius: 6px;
       padding: 5px 13px; color: var(--tx2); font-size: 12px; cursor: pointer; transition: all 0.15s;
     }
-    #export-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .export-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .export-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 
     /* === TABLE === */
     .tbl-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; overflow-x: auto; }
@@ -326,7 +327,10 @@
           <option value="publication_year">Year</option>
         </select>
       </div>
-      <button id="export-btn">Export CSV</button>
+      <div class="export-btns">
+        <button id="export-btn" class="export-btn" title="Paper list with citations and metadata">Export papers CSV</button>
+        <button id="export-authors-btn" class="export-btn" title="Author list with OpenAlex IDs for Published With Us Yet?">Export authors CSV</button>
+      </div>
     </div>
     <div class="tbl-wrap">
       <table id="results-table" class="hide-ret">
@@ -402,8 +406,9 @@ function escapeCsv(val) {
     ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-function downloadCsv(filename, headers, rows) {
-  const csv = [headers, ...rows].map(r => r.map(escapeCsv).join(',')).join('\n');
+function downloadCsv(filename, rows, { bom = false } = {}) {
+  let csv = rows.map(r => r.map(escapeCsv).join(',')).join('\n');
+  if (bom) csv = '\uFEFF' + csv;
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url  = URL.createObjectURL(blob);
   const a    = Object.assign(document.createElement('a'), { href: url, download: filename });
@@ -418,6 +423,63 @@ function workUrl(work) {
 
 function oaId(work) {
   return (work.id || '').split('/').pop() || '';
+}
+
+function oaAuthorId(authorship) {
+  const id = authorship?.author?.id;
+  if (!id) return '';
+  return id.replace('https://openalex.org/', '').split('/').pop() || '';
+}
+
+function pickExportAuthors(authorships) {
+  if (!authorships?.length) return [];
+  const withId = authorships.filter(a => a.author?.id);
+  if (!withId.length) return [];
+  const corresponding = withId.filter(a => a.is_corresponding === true);
+  if (corresponding.length) return corresponding;
+  return [withId[withId.length - 1]];
+}
+
+function buildAuthorExportRows(works) {
+  const journal = S.selectedSource?.display_name || '';
+  const period  = `${S.fromYear}–${S.toYear}`;
+  const seen    = new Map();
+
+  works.forEach((w, i) => {
+    const paperRank = i + 1;
+    for (const a of pickExportAuthors(w.authorships)) {
+      const id = oaAuthorId(a);
+      if (!id || !/^A\d+$/.test(id)) continue;
+      const name = a.author?.display_name || '';
+      const inst = a.institutions?.[0]?.display_name || '';
+      const paper = { title: w.display_name || '', year: w.publication_year || '', rank: paperRank };
+      if (!seen.has(id)) {
+        seen.set(id, { id, name, institution: inst, papers: [paper] });
+      } else {
+        seen.get(id).papers.push(paper);
+      }
+    }
+  });
+
+  const rows = [];
+  let rank = 0;
+  for (const entry of seen.values()) {
+    rank++;
+    const k     = entry.papers.length;
+    const first = entry.papers[0];
+    let note = `from citations-summoner · ${journal} ${period} · ${first.title} (${first.year})`;
+    if (k > 1) {
+      note = `from citations-summoner · ${journal} ${period} · appears on ${k} papers · ${first.title} (${first.year})`;
+    }
+    rows.push({
+      rank,
+      name: entry.name,
+      openAlexId: entry.id,
+      institution: entry.institution,
+      note,
+    });
+  }
+  return rows;
 }
 
 // ================================================================
@@ -527,7 +589,7 @@ function formatAuthors(authorships) {
     const starred = (name, aid) => corrSet.has(aid)
       ? `<span class="cstar">★</span> ${esc(name)}`
       : esc(name);
-    const csvStarred = (name, aid) => corrSet.has(aid) ? `★ ${name}` : name;
+    const csvStarred = (name, aid) => corrSet.has(aid) ? `* ${name}` : name;
 
     if (authorships.length <= 3) {
       const html = names.map((n, i) => starred(n, authorships[i].author?.id)).join(', ');
@@ -539,7 +601,7 @@ function formatAuthors(authorships) {
         .map(a => a.author?.display_name || '?');
       const html = corrNames.map(n => `<span class="cstar">★</span> ${esc(n)}`).join(', ') +
         ` et al. (${authorships.length} authors)`;
-      const csv  = corrNames.map(n => `★ ${n}`).join(', ') + ` et al. (${authorships.length} authors)`;
+      const csv  = corrNames.map(n => `* ${n}`).join(', ') + ` et al. (${authorships.length} authors)`;
       return { html, csv };
     }
   } else {
@@ -822,7 +884,7 @@ function exportCSV() {
   if (sfLabel) titleStr += ` | Subfield: ${sfLabel}`;
   if (tLabel)  titleStr += ` | Topic: ${tLabel}`;
 
-  const colHeaders = ['Rank','Title','DOI','OpenAlex ID','Authors','Year','Citation Count','FWCI','Open Access','Retracted'];
+  const colHeaders = ['Rank','Title','DOI','Work OpenAlex ID','Authors','Year','Citation Count','FWCI','Open Access','Retracted'];
   const rows = works.map((w, i) => {
     const { csv: authCsv } = formatAuthors(w.authorships);
     const doi  = w.doi ? (w.doi.startsWith('http') ? w.doi : `https://doi.org/${w.doi}`) : '';
@@ -835,17 +897,27 @@ function exportCSV() {
     ];
   });
 
-  // Prepend title row + blank separator before column headers
   const allRows = [[titleStr], [], colHeaders, ...rows];
-  const csv = allRows.map(r => r.map(escapeCsv).join(',')).join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url  = URL.createObjectURL(blob);
-  const a    = Object.assign(document.createElement('a'), {
-    href: url,
-    download: `citations-summoner_${(S.selectedSource?.display_name || 'journal').replace(/[^a-z0-9]/gi, '_').slice(0, 40)}_${S.fromYear}-${S.toYear}.csv`
-  });
-  a.click();
-  URL.revokeObjectURL(url);
+  const fname = `citations-summoner_${(S.selectedSource?.display_name || 'journal').replace(/[^a-z0-9]/gi, '_').slice(0, 40)}_${S.fromYear}-${S.toYear}.csv`;
+  downloadCsv(fname, allRows, { bom: true });
+}
+
+function exportAuthorsCSV() {
+  const works   = visibleWorks();
+  const authors = buildAuthorExportRows(works);
+  if (!authors.length) {
+    alert('No authors to export from the current results.');
+    return;
+  }
+  const hasInst = authors.some(a => a.institution);
+  const headers = hasInst
+    ? ['Rank', 'Name', 'OpenAlex ID', 'Institution', 'Note']
+    : ['Rank', 'Name', 'OpenAlex ID', 'Note'];
+  const rows = authors.map(a => hasInst
+    ? [a.rank, a.name, a.openAlexId, a.institution, a.note]
+    : [a.rank, a.name, a.openAlexId, a.note]);
+  const fname = `citations-summoner_authors_${(S.selectedSource?.display_name || 'journal').replace(/[^a-z0-9]/gi, '_').slice(0, 40)}_${S.fromYear}-${S.toYear}.csv`;
+  downloadCsv(fname, [headers, ...rows], { bom: true });
 }
 
 // ================================================================
@@ -933,6 +1005,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Export
   document.getElementById('export-btn').addEventListener('click', exportCSV);
+  document.getElementById('export-authors-btn').addEventListener('click', exportAuthorsCSV);
 
   // Example journals
   document.querySelectorAll('.ex-btn').forEach(btn => {
