@@ -193,6 +193,7 @@
     td.col-fwci { font-variant-numeric: tabular-nums; color: var(--tx2); }
     td.col-type { font-size: 12px; color: var(--tx2); white-space: nowrap; }
     td.col-type.type-upgraded { color: var(--warn); font-weight: 600; }
+    td.col-type.type-disagreement { color: var(--warn); font-weight: 500; opacity: 0.75; }
     .title-link { color: var(--tx1); text-decoration: none; font-weight: 500; line-height: 1.4; }
     .title-link:hover { color: var(--accent-h); text-decoration: underline; }
     .authors-cell { color: var(--tx2); font-size: 12px; line-height: 1.55; }
@@ -663,15 +664,22 @@ function crossrefDoi(work) {
 
 function reconciledType(work) {
   const oa = work.type || '—';
-  if (!work.crossref_type) return { label: oa, upgraded: false };
+  if (!work.crossref_type) return { label: oa, upgraded: false, disagreement: false };
   if (oa === 'article' && work.crossref_type === 'review-article') {
-    return { label: 'review★', upgraded: true };
+    return { label: 'review★', upgraded: true, disagreement: false };
   }
-  return { label: oa, upgraded: false };
+  if (oa === 'review' && work.crossref_type === 'journal-article') {
+    return { label: 'review⚠', upgraded: false, disagreement: true };
+  }
+  return { label: oa, upgraded: false, disagreement: false };
 }
 
 function countReclassified() {
   return S.works.filter(w => reconciledType(w).upgraded).length;
+}
+
+function countDisagreements() {
+  return S.works.filter(w => reconciledType(w).disagreement).length;
 }
 
 function updateCrossrefBtn() {
@@ -757,10 +765,13 @@ function renderCount(works) {
   html += `<br><span style="font-size:11px;color:var(--tx2)">${trulyOA} Gold/Diamond/Hybrid OA &middot; ${greenOA} Green OA (of top 100 shown)</span>`;
 
   if (S.crossrefEnriched) {
-    const n = countReclassified();
-    if (n > 0) {
-      html += `<br><span style="font-size:11px;color:var(--tx2)">Crossref reclassified ${n} paper${n !== 1 ? 's' : ''} as reviews</span>`;
-    }
+    const upgraded  = countReclassified();
+    const disagreed = countDisagreements();
+    const parts = [];
+    if (upgraded  > 0) parts.push(`${upgraded} article${upgraded !== 1 ? 's' : ''} reclassified as review★`);
+    if (disagreed > 0) parts.push(`${disagreed} review${disagreed !== 1 ? 's' : ''} labelled journal-article by Crossref (review⚠)`);
+    const summary = parts.length ? parts.join(' · ') : 'No type discrepancies found';
+    html += `<br><span style="font-size:11px;color:var(--tx2)">Crossref check: ${summary} — note: accuracy varies by publisher</span>`;
   }
 
   // Active filter chips
@@ -822,8 +833,10 @@ function renderTable() {
     const { html: authHtml } = formatAuthors(w.authorships);
     const fwci   = w.fwci != null ? Number(w.fwci).toFixed(2) : '—';
     const oaCell = oaBadge(w);
-    const { label: typeLabel, upgraded } = reconciledType(w);
-    const typeCls = upgraded ? 'col-type c type-upgraded' : 'col-type c';
+    const { label: typeLabel, upgraded, disagreement } = reconciledType(w);
+    const typeCls = upgraded      ? 'col-type c type-upgraded'
+                  : disagreement  ? 'col-type c type-disagreement'
+                  : 'col-type c';
     const retCell = w.is_retracted ? `<span class="ret-badge">RETRACTED</span>` : '';
 
     return `<tr>
