@@ -163,6 +163,7 @@
       padding: 5px 13px; color: var(--tx2); font-size: 12px; cursor: pointer; transition: all 0.15s;
     }
     .export-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .export-btn:disabled { opacity: 0.42; cursor: not-allowed; }
     .export-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 
     /* === TABLE === */
@@ -179,6 +180,7 @@
     th.col-year { width: 58px; }
     th.col-cit  { width: 80px; }
     th.col-fwci { width: 68px; }
+    th.col-type { width: 72px; }
     th.col-oa   { width: 46px; }
     th.col-ret  { width: 90px; }
     tbody tr { border-bottom: 1px solid var(--border); transition: background 0.1s; }
@@ -189,6 +191,8 @@
     td.col-year { color: var(--tx2); white-space: nowrap; }
     td.col-cit  { font-variant-numeric: tabular-nums; font-weight: 500; }
     td.col-fwci { font-variant-numeric: tabular-nums; color: var(--tx2); }
+    td.col-type { font-size: 12px; color: var(--tx2); white-space: nowrap; }
+    td.col-type.type-upgraded { color: var(--warn); font-weight: 600; }
     .title-link { color: var(--tx1); text-decoration: none; font-weight: 500; line-height: 1.4; }
     .title-link:hover { color: var(--accent-h); text-decoration: underline; }
     .authors-cell { color: var(--tx2); font-size: 12px; line-height: 1.55; }
@@ -198,6 +202,13 @@
     .authors-extra { display: none; }
     .authors-extra.on { display: inline; }
     .oa-badge { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: rgba(34,197,94,0.14); color: var(--green); font-size: 10px; font-weight: 700; }
+    .oa-badge-green {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 1px 7px; border-radius: 10px;
+      border: 1px solid rgba(20, 184, 166, 0.5);
+      color: #14b8a6; font-size: 10px; font-weight: 700;
+      background: rgba(20, 184, 166, 0.09);
+    }
     .oa-none { color: var(--border); }
     .ret-badge { display: inline-block; background: rgba(245,158,11,0.13); color: var(--warn); border: 1px solid rgba(245,158,11,0.3); border-radius: 4px; padding: 1px 6px; font-size: 10px; font-weight: 700; letter-spacing: 0.04em; }
     .no-results { text-align: center; padding: 40px; color: var(--tx2); font-size: 13px; }
@@ -229,7 +240,8 @@
       .filters-row { gap: 10px; }
       .topic-row { flex-direction: column; }
       td, thead th { padding: 9px 9px; }
-      th.col-fwci, td.col-fwci { display: none; }
+      th.col-fwci, td.col-fwci,
+      th.col-type, td.col-type { display: none; }
     }
   </style>
 </head>
@@ -330,6 +342,7 @@
       <div class="export-btns">
         <button id="export-btn" class="export-btn" title="Paper list with citations and metadata">Export papers CSV</button>
         <button id="export-authors-btn" class="export-btn" title="Author list with OpenAlex IDs for Published With Us Yet?">Export authors CSV</button>
+        <button id="crossref-btn" class="export-btn" title="Query Crossref for article types and flag misclassified reviews">Verify types (Crossref)</button>
       </div>
     </div>
     <div class="tbl-wrap">
@@ -342,7 +355,8 @@
             <th class="col-year r">Year</th>
             <th class="col-cit r">Citations</th>
             <th class="col-fwci c">FWCI <span class="tip" data-tip="Field-Weighted Citation Impact: a paper's citation count divided by the average for papers in the same field, publication year, and document type. 1.0 equals the field average.">ⓘ</span></th>
-            <th class="col-oa c">OA</th>
+            <th class="col-type c">Type <span class="tip" data-tip="Article type from OpenAlex. After clicking Verify types (Crossref), papers reclassified as reviews are marked review★">ⓘ</span></th>
+            <th class="col-oa c">OA <span class="tip" data-tip="OA badge: green filled = gold, diamond, or hybrid (truly open). Teal outline = green (repository copy only). Em dash = bronze, closed, or unknown.">ⓘ</span></th>
             <th class="col-ret c" data-ret-col>Retracted</th>
           </tr>
         </thead>
@@ -386,6 +400,9 @@ const S = {
   error:        null,
   hasRetracted: false,
   typeCounts:   null,   // { articles: N, reviews: N } — totals for the period
+
+  crossrefEnriched: false,
+  crossrefLoading:  false,
 };
 
 // ================================================================
@@ -620,6 +637,96 @@ function formatAuthors(authorships) {
 }
 
 // ================================================================
+// OA & CROSSREF HELPERS
+// ================================================================
+const TRULY_OA = ['gold', 'diamond', 'hybrid'];
+
+function oaBadge(work) {
+  const status = work.open_access?.oa_status;
+  if (TRULY_OA.includes(status)) {
+    return `<span class="oa-badge" title="Open Access — ${esc(status)}">OA</span>`;
+  }
+  if (status === 'green') {
+    return `<span class="oa-badge-green" title="Green OA — repository copy only">Green</span>`;
+  }
+  return `<span class="oa-none">&mdash;</span>`;
+}
+
+function crossrefDoi(work) {
+  if (!work.doi) return '';
+  let doi = work.doi;
+  if (doi.startsWith('http')) {
+    doi = doi.replace(/^https?:\/\/doi\.org\//i, '');
+  }
+  return doi;
+}
+
+function reconciledType(work) {
+  const oa = work.type || '—';
+  if (!work.crossref_type) return { label: oa, upgraded: false };
+  if (oa === 'article' && work.crossref_type === 'review-article') {
+    return { label: 'review★', upgraded: true };
+  }
+  return { label: oa, upgraded: false };
+}
+
+function countReclassified() {
+  return S.works.filter(w => reconciledType(w).upgraded).length;
+}
+
+function updateCrossrefBtn() {
+  const btn = document.getElementById('crossref-btn');
+  if (!btn) return;
+  const hasResults = S.works.length > 0 && document.getElementById('results-section').classList.contains('on');
+  if (!hasResults || S.loading) {
+    btn.textContent = 'Verify types (Crossref)';
+    btn.disabled = true;
+    return;
+  }
+  if (S.crossrefLoading) {
+    btn.textContent = 'Verifying…';
+    btn.disabled = true;
+  } else if (S.crossrefEnriched) {
+    btn.textContent = '✓ Types verified';
+    btn.disabled = true;
+  } else {
+    btn.textContent = 'Verify types (Crossref)';
+    btn.disabled = false;
+  }
+}
+
+async function enrichWithCrossref() {
+  if (S.crossrefEnriched || S.crossrefLoading || !S.works.length) return;
+  S.crossrefLoading = true;
+  updateCrossrefBtn();
+
+  const doiWorks = S.works.filter(w => w.doi);
+  const BATCH = 5;
+  for (let i = 0; i < doiWorks.length; i += BATCH) {
+    const batch = doiWorks.slice(i, i + BATCH);
+    await Promise.allSettled(batch.map(async w => {
+      try {
+        const doi = crossrefDoi(w);
+        if (!doi) return;
+        const url = `https://api.crossref.org/works/${encodeURIComponent(doi)}?mailto=${MAILTO}`;
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (S.works.includes(w)) {
+          w.crossref_type = data?.message?.type || null;
+        }
+      } catch { /* per-DOI */ }
+    }));
+    if (i + BATCH < doiWorks.length) await sleep(150);
+  }
+
+  S.crossrefEnriched = true;
+  S.crossrefLoading = false;
+  updateCrossrefBtn();
+  renderTable();
+}
+
+// ================================================================
 // RENDER
 // ================================================================
 function visibleWorks() {
@@ -642,6 +749,17 @@ function renderCount(works) {
     if (reviews  != null) parts.push(`${reviews.toLocaleString()} review${reviews !== 1 ? 's' : ''}`);
     if (parts.length) {
       html += `<br><span style="font-size:11px;color:var(--tx2)">${parts.join(' &middot; ')} published in this period</span>`;
+    }
+  }
+
+  const trulyOA = S.works.filter(w => TRULY_OA.includes(w.open_access?.oa_status)).length;
+  const greenOA = S.works.filter(w => w.open_access?.oa_status === 'green').length;
+  html += `<br><span style="font-size:11px;color:var(--tx2)">${trulyOA} Gold/Diamond/Hybrid OA &middot; ${greenOA} Green OA (of top 100 shown)</span>`;
+
+  if (S.crossrefEnriched) {
+    const n = countReclassified();
+    if (n > 0) {
+      html += `<br><span style="font-size:11px;color:var(--tx2)">Crossref reclassified ${n} paper${n !== 1 ? 's' : ''} as reviews</span>`;
     }
   }
 
@@ -696,16 +814,16 @@ function renderTable() {
   tbl.classList.toggle('hide-ret', !S.hasRetracted);
 
   if (!works.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="no-results">No papers match the current filters.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" class="no-results">No papers match the current filters.</td></tr>`;
     return;
   }
 
   tbody.innerHTML = works.map((w, i) => {
     const { html: authHtml } = formatAuthors(w.authorships);
     const fwci   = w.fwci != null ? Number(w.fwci).toFixed(2) : '—';
-    const oaCell = w.open_access?.is_oa
-      ? `<span class="oa-badge" title="Open Access">OA</span>`
-      : `<span class="oa-none">&mdash;</span>`;
+    const oaCell = oaBadge(w);
+    const { label: typeLabel, upgraded } = reconciledType(w);
+    const typeCls = upgraded ? 'col-type c type-upgraded' : 'col-type c';
     const retCell = w.is_retracted ? `<span class="ret-badge">RETRACTED</span>` : '';
 
     return `<tr>
@@ -715,6 +833,7 @@ function renderTable() {
       <td class="col-year r">${w.publication_year ?? '—'}</td>
       <td class="col-cit r">${(w.cited_by_count ?? 0).toLocaleString()}</td>
       <td class="col-fwci c">${fwci}</td>
+      <td class="${typeCls}">${esc(typeLabel)}</td>
       <td class="col-oa c">${oaCell}</td>
       <td class="col-ret c" data-ret-col>${retCell}</td>
     </tr>`;
@@ -757,8 +876,11 @@ async function doSearch() {
   S.sortDir        = 'desc';
   S.hasRetracted   = false;
   S.typeCounts     = null;
+  S.crossrefEnriched = false;
+  S.crossrefLoading  = false;
   document.getElementById('sort-select').value = 'cited_by_count';
   resetTopicPickers();
+  updateCrossrefBtn();
   ui('loading');
 
   try {
@@ -786,6 +908,7 @@ async function doSearch() {
     ui('error');
   } finally {
     S.loading = false;
+    updateCrossrefBtn();
   }
 }
 
@@ -884,17 +1007,23 @@ function exportCSV() {
   if (sfLabel) titleStr += ` | Subfield: ${sfLabel}`;
   if (tLabel)  titleStr += ` | Topic: ${tLabel}`;
 
-  const colHeaders = ['Rank','Title','DOI','Work OpenAlex ID','Authors','Year','Citation Count','FWCI','Open Access','Retracted'];
+  const colHeaders = S.crossrefEnriched
+    ? ['Rank','Title','DOI','Work OpenAlex ID','Authors','Year','Citation Count','FWCI','Type (OpenAlex)','Type (Crossref)','Reclassified','OA Status','Retracted']
+    : ['Rank','Title','DOI','Work OpenAlex ID','Authors','Year','Citation Count','FWCI','Type','OA Status','Retracted'];
   const rows = works.map((w, i) => {
     const { csv: authCsv } = formatAuthors(w.authorships);
     const doi  = w.doi ? (w.doi.startsWith('http') ? w.doi : `https://doi.org/${w.doi}`) : '';
     const fwci = w.fwci != null ? w.fwci : '';
-    return [
+    const oaStatus = w.open_access?.oa_status || 'unknown';
+    const base = [
       i + 1, w.display_name || '', doi, oaId(w), authCsv,
       w.publication_year || '', w.cited_by_count ?? '', fwci,
-      w.open_access?.is_oa ? 'Yes' : 'No',
-      w.is_retracted ? 'Yes' : 'No',
     ];
+    if (S.crossrefEnriched) {
+      const { upgraded } = reconciledType(w);
+      return [...base, w.type || '', w.crossref_type || '', upgraded ? 'Yes' : 'No', oaStatus, w.is_retracted ? 'Yes' : 'No'];
+    }
+    return [...base, w.type || '', oaStatus, w.is_retracted ? 'Yes' : 'No'];
   });
 
   const allRows = [[titleStr], [], colHeaders, ...rows];
@@ -1006,6 +1135,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Export
   document.getElementById('export-btn').addEventListener('click', exportCSV);
   document.getElementById('export-authors-btn').addEventListener('click', exportAuthorsCSV);
+  document.getElementById('crossref-btn').addEventListener('click', enrichWithCrossref);
 
   // Example journals
   document.querySelectorAll('.ex-btn').forEach(btn => {
@@ -1049,6 +1179,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Initial UI
   ui('empty');
+  updateCrossrefBtn();
 });
 </script>
 </body>
