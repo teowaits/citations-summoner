@@ -343,7 +343,7 @@
       <div class="export-btns">
         <button id="export-btn" class="export-btn" title="Paper list with citations and metadata">Export papers CSV</button>
         <button id="export-authors-btn" class="export-btn" title="Author list with OpenAlex IDs for Published With Us Yet?">Export authors CSV</button>
-        <button id="crossref-btn" class="export-btn" title="Query Crossref for article types and flag misclassified reviews">Verify types (Crossref)</button>
+        <button id="crossref-btn" class="export-btn" title="Query Crossref for article types and flag misclassified reviews">Check Crossref types</button>
       </div>
     </div>
     <div class="tbl-wrap">
@@ -356,7 +356,7 @@
             <th class="col-year r">Year</th>
             <th class="col-cit r">Citations</th>
             <th class="col-fwci c">FWCI <span class="tip" data-tip="Field-Weighted Citation Impact: a paper's citation count divided by the average for papers in the same field, publication year, and document type. 1.0 equals the field average.">ⓘ</span></th>
-            <th class="col-type c">Type <span class="tip" data-tip="Article type from OpenAlex. After clicking Verify types (Crossref), papers reclassified as reviews are marked review★">ⓘ</span></th>
+            <th class="col-type c">Type <span class="tip" data-tip="Article type from OpenAlex. After clicking Check Crossref types, papers reclassified as reviews are marked review★">ⓘ</span></th>
             <th class="col-oa c">OA <span class="tip" data-tip="OA badge: green filled = gold, diamond, or hybrid (truly open). Teal outline = green (repository copy only). Em dash = bronze, closed, or unknown.">ⓘ</span></th>
             <th class="col-ret c" data-ret-col>Retracted</th>
           </tr>
@@ -687,18 +687,18 @@ function updateCrossrefBtn() {
   if (!btn) return;
   const hasResults = S.works.length > 0 && document.getElementById('results-section').classList.contains('on');
   if (!hasResults || S.loading) {
-    btn.textContent = 'Verify types (Crossref)';
+    btn.textContent = 'Check Crossref types';
     btn.disabled = true;
     return;
   }
   if (S.crossrefLoading) {
-    btn.textContent = 'Verifying…';
+    btn.textContent = 'Crossreffing…';
     btn.disabled = true;
   } else if (S.crossrefEnriched) {
-    btn.textContent = '✓ Types verified';
+    btn.textContent = '✓ Types cross-checked';
     btn.disabled = true;
   } else {
-    btn.textContent = 'Verify types (Crossref)';
+    btn.textContent = 'Check Crossref types';
     btn.disabled = false;
   }
 }
