@@ -19,8 +19,9 @@ Select a journal, set a year range and work type, and the tool returns up to 100
 | **Period totals** | Total research articles and reviews published in the selected period (parallel API calls) |
 | **Sort** | Citation count · FWCI · Year — all client-side, no re-fetch |
 | **Topic / subfield filters** | Cascading Subfield → Topic pickers built from `topics[0]` of results; client-side filtering |
+| **Title-phrase filter** | Fetch-time OpenAlex `title.search` (stemmed); multi-phrase OR/AND; quick-add presets; total-match count |
 | **FWCI** | Field-Weighted Citation Impact displayed per paper; null shown as `—` |
-| **Open access badge** | Green OA badge from `open_access.is_oa` |
+| **Open access badge** | OA status disaggregated (gold/diamond/hybrid vs green vs bronze/closed) |
 | **Retracted badge** | Amber RETRACTED badge; column hidden when no retractions in results |
 | **Corresponding author** | ★ prefix on corresponding authors; collapsed display for large author lists |
 | **CSV export (papers)** | Visible (filtered) rows; title cell encodes full search parameters; UTF-8 BOM for Excel |
@@ -30,27 +31,57 @@ Select a journal, set a year range and work type, and the tool returns up to 100
 
 ## Running Locally
 
-No build step. No dependencies. Open the file directly:
+No build step. No dependencies. Open `index.html` directly (classic `<script src>` files under `src/` — no bundler):
 
 ```bash
 git clone https://github.com/teowaits/citations-summoner.git
 cd citations-summoner
+cp src/config.example.js src/config.local.js   # optional — see API key below
 open index.html        # macOS
 # or: xdg-open index.html   (Linux)
 # or: start index.html       (Windows)
 ```
 
-That's it. All logic is in a single `index.html` file.
+The app works without `config.local.js` (mailto-only, same as before). A missing local config file may log a 404 in the console; that is harmless.
+
+### OpenAlex API key (recommended)
+
+OpenAlex meters usage. Without a key you are on the testing tier (~$0.10/day). A free key at [openalex.org/settings/api](https://openalex.org/settings/api) raises the budget to **$1/day**. Paste it into `src/config.local.js` (gitignored):
+
+```js
+var OPENALEX_API_KEY = 'your_actual_key_here';
+```
+
+All OpenAlex calls pick up `api_key=` via the shared `apiFetch` wrapper.
+
+| Request type | Examples | Cost per call |
+|--------------|----------|---------------|
+| List + filter | Top papers, type counts, topic lenses over fetched rows | $0.0001 |
+| Search | Journal autocomplete, `title.search` phrase filter | $0.001 |
+
+Title-phrase search is a **search-tier** call (10× a list/filter call). Phrase-match count uses the same filter without `sort=`.
+
+### Preset title phrases
+
+Edit `PRESET_TITLE_PHRASES` in `src/config.js` (duplicated from Gem Finder's `src/constants.js` — keep both in sync when changing either):
+
+```js
+const PRESET_TITLE_PHRASES = [
+  'closed loop',
+  { label: 'XC regularizers', phrase: 'Physical exact conditions as regularizers…' },
+];
+```
 
 ---
 
 ## How It Works
 
 1. **Journal resolution** — journal names are resolved to OpenAlex Source IDs via the `/sources` search endpoint with `filter=type:journal`.
-2. **Works fetch** — up to 100 works are retrieved from `/works` sorted by `cited_by_count:desc`, filtered by source, year range, and (optionally) work type. `select=` limits the payload to only the fields used.
+2. **Works fetch** — up to 100 works are retrieved from `/works` sorted by `cited_by_count:desc`, filtered by source, year range, optional work type, and optional `title.search` phrases (OR pipe-joined or AND as separate clauses). Citation ranking is computed within the phrase-matched subset when a title filter is active.
 3. **Period totals** — two lightweight `/works?per_page=1` calls (one for `type:article`, one for `type:review`) run concurrently with the main fetch to surface total publication counts for the period.
-4. **Topic index** — a subfield → topic index is built in-memory from the `topics[0]` field of each returned work. No additional API call is made for topic enumeration.
-5. **Client-side operations** — all filtering (subfield, topic), sorting (citations, FWCI, year), and CSV export operate on the fetched data with no re-fetch.
+4. **Phrase-match count** — when title phrases are set, a third `per_page=1` call reads `meta.count` so the UI can show “12 total matches” vs “Top 100 of 340 total matches”.
+5. **Topic index** — a subfield → topic index is built in-memory from the `topics[0]` field of each returned work (client-side lens over the fetched page — unlike title phrases).
+6. **Client-side operations** — subfield/topic filtering, sorting, and CSV export operate on the fetched data with no re-fetch.
 
 ### API patterns
 
@@ -114,6 +145,7 @@ This tool was built with the assistance of [Claude Sonnet 4.6](https://www.anthr
 
 | Version | Date | Changes |
 |---------|------|---------|
+| **1.2.0** | 2026-07-27 | Title-phrase fetch-time filter (OR/AND, presets, phrase-match count); OpenAlex API key via `config.local.js`; split into classic `src/*.js` scripts; OA status disaggregation; optional Crossref type check |
 | **1.1.0** | 2026-05-21 | Author CSV export for Published With Us Yet?; paper CSV column renamed to `Work OpenAlex ID`; ASCII `*` for corresponding authors in paper CSV; UTF-8 BOM on exports |
 | **1.0.0** | 2026-05-20 | Initial release — journal autocomplete, year range and work type filters, top 100 most-cited papers, FWCI, OA and retraction badges, period article/review totals, cascading subfield/topic filters, corresponding-author display, CSV export with search parameters |
 
